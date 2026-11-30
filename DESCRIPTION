@@ -26,4 +26,5 @@ Imports:
     tidyverse,
     ggbeeswarm,
     MASS,
-    cluster
+    cluster,
+    GGally

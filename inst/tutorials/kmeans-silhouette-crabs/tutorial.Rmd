@@ -14,6 +14,7 @@ library(learnr)
 library(MASS)
 library(cluster)
 library(tidyverse)
+library(GGally)
 knitr::opts_chunk$set(echo = FALSE)
 tutorial_options(exercise.timelimit = 60)
 
@@ -246,6 +247,63 @@ question(
   allow_retry = TRUE
 )
 ```
+
+### Visualizing the components by species and sex
+
+Numbers and loadings only go so far — let's look directly at the PCA
+scores, colored by species and sex, pairwise across the first four
+components.
+
+```{r pca-pairs, fig.width=7.5, fig.height=7.5, message=FALSE, warning=FALSE}
+logX <- log(crabs[, feats])
+pca <- prcomp(logX, center = TRUE, scale. = TRUE)
+pc_df <- as.data.frame(pca$x[, 1:4])
+pc_df$Group <- interaction(crabs$sp, crabs$sex, sep = "-")
+
+GGally::ggpairs(
+  pc_df, columns = 1:4,
+  mapping = ggplot2::aes(color = Group, alpha = 0.7),
+  upper = list(continuous = "points"),
+  diag = list(continuous = "densityDiag"),
+  legend = c(1, 2)
+) +
+  labs(title = "PC1-PC4 scores, colored by species-sex group") +
+  theme(legend.position = "bottom")
+```
+
+Each panel plots one pair of components against each other, with
+points colored by one of the four species-sex groups (`B-F`, `B-M`,
+`O-F`, `O-M`). It is worth zooming in on one pair in particular:
+
+```{r pc2-pc3-scatter, fig.width=6, fig.height=4.5, message=FALSE, warning=FALSE}
+logX <- log(crabs[, feats])
+pca <- prcomp(logX, center = TRUE, scale. = TRUE)
+pc_df <- as.data.frame(pca$x[, 1:4])
+pc_df$sp <- crabs$sp
+pc_df$sex <- crabs$sex
+
+pc_df |>
+  ggplot(aes(PC2, PC3, color = sp, shape = sex)) +
+  geom_point(size = 2, alpha = 0.8) +
+  labs(title = "PC2 vs. PC3, colored by species, shaped by sex",
+       color = "Species", shape = "Sex")
+```
+
+```{r q-pc-pairs-separation}
+question(
+  "Looking across the panels of the pairs plot (and the PC2-vs-PC3 plot specifically), which statement best describes what you see?",
+  answer("PC1 paired with any other component cleanly separates the four species-sex groups into four distinct clouds.", message = "Look again at any panel involving PC1 — the four groups are heavily overlapping along that axis, since PC1 mostly reflects size, which varies a lot within each group."),
+  answer("PC2 and PC3 together separate the four groups into (roughly) four distinct quadrants — sex mainly differs along PC2, and species mainly differs along PC3 — even though neither component shows much separation when plotted against PC1.", correct = TRUE),
+  answer("None of the components show any relationship to species or sex."),
+  answer("PC4 is the only component that distinguishes species and sex."),
+  allow_retry = TRUE
+)
+```
+
+This is a direct visual preview of what the clustering exercises
+below will confirm numerically: discarding PC1 (size) and working with
+the remaining components brings the species and sex structure into
+view.
 
 ## Clustering after removing the size component
 
