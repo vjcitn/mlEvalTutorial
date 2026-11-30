@@ -1,0 +1,396 @@
+---
+title: "Clustering Crabs: K-means, Silhouettes, and PCA"
+output: learnr::tutorial
+runtime: shiny_prerendered
+description: >
+  A ~30 minute tutorial on using k-means and silhouette width to choose
+  a number of clusters, and on how PCA re-expression of correlated
+  anatomical measurements changes what the clusters find, using the
+  crabs dataset from the MASS package.
+---
+
+```{r setup, include=FALSE}
+library(learnr)
+library(MASS)
+library(cluster)
+library(tidyverse)
+knitr::opts_chunk$set(echo = FALSE)
+tutorial_options(exercise.timelimit = 60)
+
+data(crabs)
+feats <- c("FL", "RW", "CL", "CW", "BD")
+```
+
+## Welcome
+
+This module uses the `crabs` dataset from the **MASS** package to
+explore two linked ideas: using **k-means** together with **silhouette
+width** to choose a number of clusters, and using **PCA** to
+re-express correlated measurements before clustering. It should take
+about 30 minutes.
+
+You will:
+
+- Get familiar with the `crabs` data: five anatomical measurements on
+  200 crabs from two species and two sexes.
+- Cluster the raw measurements with k-means and use average silhouette
+  width to pick a number of clusters.
+- Re-express the measurements with PCA, inspect what the components
+  represent, and re-cluster.
+- See a case where the clustering with the *highest* average
+  silhouette width is not the clustering that best matches known
+  biological groups — and understand why.
+
+Throughout, `crabs` is already loaded, and `feats` holds the names of
+the five anatomical measurement columns: `FL` (frontal lobe size),
+`RW` (rear width), `CL` (carapace length), `CW` (carapace width), and
+`BD` (body depth). The data also records `sp` (species: `"B"` = blue,
+`"O"` = orange) and `sex` (`"F"`/`"M"`), with 50 crabs in each of the
+four species-by-sex groups.
+
+## Exploring the crabs data
+
+Let's first look at how carapace length (`CL`) varies across the four
+species-by-sex groups.
+
+```{r crabs-beeswarm, fig.width=6, fig.height=4}
+crabs |>
+  mutate(group = interaction(sp, sex, sep = "-")) |>
+  ggplot(aes(x = group, y = CL, color = group)) +
+  ggbeeswarm::geom_beeswarm(cex = 0.6, alpha = 0.7, show.legend = FALSE) +
+  labs(x = "Species-sex group", y = "Carapace length (mm)",
+       title = "Carapace length by species and sex")
+```
+
+Now let's look at how the five measurements relate to one another:
+
+```{r crabs-pairs, fig.width=6, fig.height=6}
+pairs(crabs[, feats], col = as.integer(crabs$sp), pch = 19, cex = 0.5,
+      main = "Pairwise scatterplots of the five measurements")
+```
+
+```{r q-allometry}
+question(
+  "The scatterplots show all five measurements nearly perfectly correlated with one another, falling close to straight lines. What is the most likely biological explanation?",
+  answer("The five measurements are actually duplicates of the same variable recorded under different names.", message = "They are genuinely different structures (frontal lobe, rear width, carapace length/width, body depth)."),
+  answer("All five measurements grow together as a crab grows (allometric scaling), so a larger crab tends to be larger in every dimension — overall body size dominates the variation.", correct = TRUE),
+  answer("The correlation is a plotting artifact and would disappear with a larger sample size.", message = "This pattern is a real, well-documented feature of morphometric data, not a sample-size artifact."),
+  answer("Species and sex have no effect on any of these measurements.", message = "Species and sex do have effects, but they are small compared to the overall size effect that dominates the plot."),
+  allow_retry = TRUE
+)
+```
+
+This matters for what comes next: when several measured variables are
+all driven by one dominant underlying factor (here, overall size),
+that factor will tend to dominate both distance-based clustering and
+the first principal component.
+
+## K-means on the raw measurements
+
+Because k-means relies on Euclidean distance, we first put the five
+measurements on a common scale.
+
+### Exercise: cluster the scaled measurements
+
+Fill in the blanks to standardize the five measurements with `scale()`
+and run k-means with 2 clusters.
+
+```{r kmeans-raw-exercise, exercise = TRUE}
+set.seed(1)
+X <- ___(crabs[, feats])
+km <- kmeans(X, centers = 2, nstart = 25)
+table(km$cluster, crabs$sp)
+```
+
+```{r kmeans-raw-exercise-hint}
+# scale() centers and divides each column by its standard deviation.
+```
+
+```{r kmeans-raw-exercise-solution}
+set.seed(1)
+X <- scale(crabs[, feats])
+km <- kmeans(X, centers = 2, nstart = 25)
+table(km$cluster, crabs$sp)
+```
+
+```{r q-raw-kmeans-table}
+question(
+  "Looking at the table of cluster assignment versus true species (`sp`), what do you see?",
+  answer("A clean, near-perfect separation: each cluster is almost entirely one species.", message = "Run the exercise above and look closely — both clusters contain a substantial mix of both species."),
+  answer("The two clusters are each a substantial mix of both species — the clustering does not line up cleanly with species.", correct = TRUE),
+  answer("Every crab is assigned to the same cluster, so clustering failed completely.", message = "Both clusters are non-trivially populated; the issue is that the split does not track species."),
+  answer("The table cannot be interpreted without also knowing sex.", message = "The table is directly interpretable: rows are clusters, columns are species counts."),
+  allow_retry = TRUE
+)
+```
+
+### Exercise: choosing k with average silhouette width
+
+The silhouette width of a point compares how close it is to points in
+its own cluster versus points in the nearest other cluster, and ranges
+from $-1$ (likely misclassified) to $+1$ (well matched to its
+cluster). We can use the **average** silhouette width across all
+points to compare different choices of $k$.
+
+Fill in the blanks to compute the average silhouette width for
+$k = 2, \dots, 6$ clusters on the scaled measurements, and find the
+best $k$.
+
+```{r sil-raw-exercise, exercise = TRUE}
+X <- scale(crabs[, feats])
+ks <- 2:6
+avg_sil <- sapply(ks, function(k) {
+  set.seed(1)
+  km <- kmeans(X, centers = k, nstart = 25)
+  sil <- silhouette(km$cluster, dist(___))
+  mean(sil[, ___])
+})
+data.frame(k = ks, avg_sil = avg_sil)
+best_k <- ks[which.max(avg_sil)]
+best_k
+```
+
+```{r sil-raw-exercise-hint}
+# dist() should be computed on the same matrix you clustered, X.
+# The silhouette() result is a matrix with a column named "sil_width";
+# it is the third column, so sil[, 3] gives the per-point silhouette
+# widths.
+```
+
+```{r sil-raw-exercise-solution}
+X <- scale(crabs[, feats])
+ks <- 2:6
+avg_sil <- sapply(ks, function(k) {
+  set.seed(1)
+  km <- kmeans(X, centers = k, nstart = 25)
+  sil <- silhouette(km$cluster, dist(X))
+  mean(sil[, 3])
+})
+data.frame(k = ks, avg_sil = avg_sil)
+best_k <- ks[which.max(avg_sil)]
+best_k
+```
+
+```{r q-best-k-raw}
+question(
+  "Based on the average silhouette width, which k is selected as 'best' for the raw (scaled) measurements?",
+  answer("k = 2", correct = TRUE),
+  answer("k = 3"),
+  answer("k = 4"),
+  answer("k = 6"),
+  allow_retry = TRUE
+)
+```
+
+```{r q-silhouette-interp}
+question(
+  "In general, what does an average silhouette width close to 0 (as opposed to close to 1) indicate about a clustering?",
+  answer("The clusters are extremely well separated and compact.", message = "That describes silhouette widths close to +1."),
+  answer("Points are, on average, about as close to points in neighboring clusters as to points in their own cluster — the clustering structure is weak or overlapping.", correct = TRUE),
+  answer("The algorithm did not converge.", message = "Average silhouette width is a measure of cluster structure, not of convergence."),
+  answer("The number of clusters is too small.", message = "A low silhouette width does not by itself tell you whether k is too small or too large — it just signals weak separation at that k."),
+  allow_retry = TRUE
+)
+```
+
+## PCA re-expression of the measurements
+
+Because the five measurements are all driven by overall body size, it
+is natural to ask what principal components analysis finds. Since
+these are morphometric (growth) measurements, it is standard practice
+to work with their logarithms, so that proportional (multiplicative)
+growth differences become additive.
+
+### Exercise: PCA on the log-transformed measurements
+
+Fill in the blanks to log-transform the five measurements and run PCA
+on them (centering and scaling each log-transformed variable).
+
+```{r pca-exercise, exercise = TRUE}
+logX <- ___(crabs[, feats])
+pca <- prcomp(logX, center = TRUE, scale. = TRUE)
+summary(pca)
+pca$rotation[, 1:2]
+```
+
+```{r pca-exercise-hint}
+# log() applied to a data frame of positive measurements log-transforms
+# every column.
+```
+
+```{r pca-exercise-solution}
+logX <- log(crabs[, feats])
+pca <- prcomp(logX, center = TRUE, scale. = TRUE)
+summary(pca)
+pca$rotation[, 1:2]
+```
+
+```{r q-pc1-variance}
+question(
+  "Roughly what proportion of the total variance is captured by the first principal component alone?",
+  answer("About 20%"),
+  answer("About 50%"),
+  answer("About 75%"),
+  answer("About 95% or more", correct = TRUE),
+  allow_retry = TRUE
+)
+```
+
+```{r q-pc1-meaning}
+question(
+  "The loadings (rotation) for PC1 are all close to the same positive value for every one of the five measurements. What does this suggest PC1 represents?",
+  answer("PC1 mostly represents the difference between species.", message = "Look at the loadings: nothing in them distinguishes one measurement from another — every variable contributes about equally and with the same sign."),
+  answer("PC1 mostly represents overall body size: a crab that is large tends to score high on PC1 across all five measurements simultaneously.", correct = TRUE),
+  answer("PC1 mostly represents sex differences."),
+  answer("PC1 is essentially noise and captures no real signal."),
+  allow_retry = TRUE
+)
+```
+
+## Clustering after removing the size component
+
+If PC1 mainly reflects overall size, clustering on *all* the PCA
+scores (which is mathematically equivalent to clustering on the
+scaled original measurements) will still be dominated by size
+differences among individual crabs, just as before. To ask whether
+there is clustering structure related to *shape* — i.e., to species
+and sex — rather than to size, we can drop PC1 and cluster on the
+remaining components.
+
+### Exercise: cluster on the shape components
+
+Fill in the blanks to build a matrix of shape scores using all
+principal components **except the first**, then sweep over
+$k = 2, \dots, 6$ as before.
+
+```{r shape-exercise, exercise = TRUE}
+logX <- log(crabs[, feats])
+pca <- prcomp(logX, center = TRUE, scale. = TRUE)
+shape_scores <- pca$x[, ___]
+
+ks <- 2:6
+avg_sil <- sapply(ks, function(k) {
+  set.seed(1)
+  km <- kmeans(shape_scores, centers = k, nstart = 25)
+  sil <- silhouette(km$cluster, dist(shape_scores))
+  mean(sil[, 3])
+})
+data.frame(k = ks, avg_sil = avg_sil)
+```
+
+```{r shape-exercise-hint}
+# pca$x has one column per principal component, in order (PC1, PC2, ...).
+# "All but the first column" can be selected with a negative index: -1.
+```
+
+```{r shape-exercise-solution}
+logX <- log(crabs[, feats])
+pca <- prcomp(logX, center = TRUE, scale. = TRUE)
+shape_scores <- pca$x[, -1]
+
+ks <- 2:6
+avg_sil <- sapply(ks, function(k) {
+  set.seed(1)
+  km <- kmeans(shape_scores, centers = k, nstart = 25)
+  sil <- silhouette(km$cluster, dist(shape_scores))
+  mean(sil[, 3])
+})
+data.frame(k = ks, avg_sil = avg_sil)
+```
+
+```{r q-shape-silhouette-vs-raw}
+question(
+  "Compare the average silhouette widths you found for the shape components (PC2 onward) to those from the raw scaled measurements in the earlier exercise. What do you see?",
+  answer("The shape-component clustering has higher average silhouette width at every k.", message = "Re-check: the raw (size-dominated) clustering tends to have the higher average silhouette width, especially at k = 2."),
+  answer("The shape-component average silhouette widths are generally lower than (or comparable to) the raw measurements' silhouette widths, even at k = 4.", correct = TRUE),
+  answer("Average silhouette width is undefined once PC1 is removed."),
+  answer("The two sets of silhouette widths are always identical."),
+  allow_retry = TRUE
+)
+```
+
+### Exercise: do the shape clusters recover species and sex?
+
+Now fit k-means on the shape components with $k = 4$ and cross-tabulate
+the resulting clusters against the four known species-by-sex groups.
+
+```{r shape-k4-exercise, exercise = TRUE}
+logX <- log(crabs[, feats])
+pca <- prcomp(logX, center = TRUE, scale. = TRUE)
+shape_scores <- pca$x[, -1]
+
+set.seed(1)
+km4 <- kmeans(shape_scores, centers = ___, nstart = 25)
+table(km4$cluster, interaction(crabs$sp, crabs$sex))
+```
+
+```{r shape-k4-exercise-hint}
+# We want 4 clusters, to compare against the 4 species-by-sex groups.
+```
+
+```{r shape-k4-exercise-solution}
+logX <- log(crabs[, feats])
+pca <- prcomp(logX, center = TRUE, scale. = TRUE)
+shape_scores <- pca$x[, -1]
+
+set.seed(1)
+km4 <- kmeans(shape_scores, centers = 4, nstart = 25)
+table(km4$cluster, interaction(crabs$sp, crabs$sex))
+```
+
+```{r q-shape-k4-result}
+question(
+  "What does the resulting 4-cluster table on the shape components show, compared to the 2-cluster result on the raw measurements?",
+  answer("The clusters are an even bigger mix of species and sex than before — removing size made things worse.", message = "Look again: each cluster is now overwhelmingly dominated by a single species-by-sex group."),
+  answer("Each of the 4 clusters lines up almost entirely with one of the 4 species-by-sex groups, even though this clustering had a lower (or similar) average silhouette width than the 2-cluster raw-measurement solution.", correct = TRUE),
+  answer("The clusters now correspond to carapace length ranges rather than to species or sex."),
+  answer("No crabs are classified consistently; cluster membership is essentially random."),
+  allow_retry = TRUE
+)
+```
+
+## Putting it together
+
+```{r q-synthesis}
+question(
+  "What is the main lesson from comparing the silhouette-preferred k on the raw measurements (k = 2, driven by size) to the biologically meaningful clustering on the shape components (k = 4, matching species and sex)?",
+  answer("Average silhouette width always identifies the number of clusters that matches known scientific groupings, so no other diagnostics are needed.", message = "This example is a direct counterexample: the silhouette-preferred solution here was the less biologically meaningful one."),
+  answer("When one dominant factor (like overall size) drives most of the variance and most of the distance between points, it can dominate both clustering and the choice of k by silhouette width, potentially masking a more meaningful but subtler clustering structure. Domain knowledge and re-expressing the data (e.g., removing a dominant/nuisance component) can reveal that structure.", correct = TRUE),
+  answer("PCA should never be used before clustering, because it changes the clusters found.", message = "PCA re-expression was exactly what revealed the meaningful structure here; the lesson is not to avoid PCA, but to think about what each component represents."),
+  answer("K-means should never be used on biological data.", message = "K-means worked well here once applied to the right re-expression of the data (the shape components)."),
+  allow_retry = TRUE
+)
+```
+
+```{r q-scaling-matters}
+question(
+  "Why did we scale (standardize) the measurements, and log-transform them before PCA, rather than working with the raw millimeter measurements directly?",
+  answer("Scaling and log-transforming have no real effect; they were done only out of habit.", message = "Both choices materially change the geometry that k-means and PCA operate on."),
+  answer("Standardizing puts all variables on a comparable scale for distance-based methods like k-means, and log-transforming growth measurements converts multiplicative (allometric) size differences into additive differences, which is the standard practice for this kind of morphometric data.", correct = TRUE),
+  answer("Log-transforming removes all information about species differences."),
+  answer("Scaling and log-transforming are required only when sample sizes are small."),
+  allow_retry = TRUE
+)
+```
+
+## Wrap-up
+
+You've now:
+
+- Used k-means and average silhouette width to compare candidate
+  numbers of clusters.
+- Seen that the silhouette-preferred k is not automatically the most
+  scientifically meaningful one when a dominant factor (overall body
+  size, here) drives most of the variance.
+- Used PCA (on log-transformed measurements) to re-express correlated
+  anatomical variables, and interpreted the first principal component
+  as an overall-size axis.
+- Re-clustered on the remaining ("shape") components and recovered
+  near-perfect agreement with the four known species-by-sex groups.
+
+The general lesson extends well beyond crabs: whenever your features
+are dominated by one strong, possibly uninteresting source of
+variation, it is worth asking whether removing or re-expressing that
+source of variation — using domain knowledge together with tools like
+PCA — reveals clustering structure that raw distance-based clustering
+and silhouette width alone would miss.
