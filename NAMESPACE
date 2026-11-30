@@ -1,0 +1,2 @@
+# This package exists solely to ship a learnr tutorial in
+# inst/tutorials/. It has no R code and no exports.

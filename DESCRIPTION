@@ -1,0 +1,22 @@
+Package: mlEvalTutorial
+Title: Interactive Tutorial on Machine Learning Evaluation Metrics
+Version: 0.1.0
+Authors@R: person("Vincent", "Carey", email = "stvjc@channing.harvard.edu", role = c("aut", "cre"))
+Description: A learnr-based interactive tutorial (~30 minutes) covering
+    the basic vocabulary of supervised machine learning (training/test
+    sets) and performance metrics (overall accuracy, confusion matrix,
+    sensitivity, specificity, F1/F-beta score, ROC and precision-recall
+    curves, prevalence effects, and mean squared error), using the
+    heights dataset from the dslabs package.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.1
+Depends: R (>= 4.1)
+Imports:
+    learnr,
+    shiny,
+    caret,
+    dslabs,
+    tidyverse,
+    ggbeeswarm
