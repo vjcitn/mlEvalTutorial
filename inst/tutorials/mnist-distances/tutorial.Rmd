@@ -14,6 +14,7 @@ description: >
 library(learnr)
 library(tidyverse)
 library(ggbeeswarm)
+library(GGally)
 knitr::opts_chunk$set(echo = FALSE)
 tutorial_options(exercise.timelimit = 60)
 
@@ -21,8 +22,8 @@ mnist_2_8 <- readRDS("mnist_2_8.rds")
 feat_cols <- grep("^p", names(mnist_2_8))
 
 plot_digit <- function(vec, main = "") {
-  m <- matrix(vec, nrow = 14, ncol = 14, byrow = TRUE)
-  image(t(m[14:1, ]), col = gray.colors(256, start = 1, end = 0),
+  m <- matrix(vec, nrow = 28, ncol = 28, byrow = TRUE)
+  image(t(m[28:1, ]), col = gray.colors(256, start = 1, end = 0),
         axes = FALSE, main = main)
 }
 ```
@@ -43,14 +44,16 @@ In this tutorial you will:
 - Build a Mahalanobis-style distance using principal components, which is
   necessary here because the raw pixel space has too many dimensions for an
   ordinary covariance matrix to be estimated reliably.
+- Visualize digit images in PCA space.
 - Find two digits that are "unusual" for two completely different reasons —
   one flagged by Euclidean distance, the other only by the PCA-based
   Mahalanobis distance.
 
 We use a subset of the classic MNIST dataset: 150 images of handwritten
-`2`s and 150 images of handwritten `8`s, each downsampled from the original
-28x28 pixel grid to 14x14 (196 pixels) by averaging 2x2 blocks, to keep
-computations fast and the sample-size-to-dimension ratio manageable.
+`2`s and 150 images of handwritten `8`s, at the original 28x28 pixel
+resolution (784 pixels per image). Only the *number* of images has been
+reduced, not the pixel grid, so every image here is exactly as it appears
+in the full MNIST dataset.
 
 ```{r show-grid, fig.width=7.5, fig.height=3.2}
 par(mfrow = c(2, 5), mar = c(0.5, 0.5, 1.5, 0.5))
@@ -62,7 +65,7 @@ for (i in idx8) plot_digit(as.numeric(mnist_2_8[i, feat_cols]), main = "8")
 
 ## Exploring the data
 
-Each image, flattened, is a vector of 196 pixel intensities (0 = white, up
+Each image, flattened, is a vector of 784 pixel intensities (0 = white, up
 to 255 = black). A simple one-number summary of an image is its total
 "ink" — the sum of all its pixel values:
 
@@ -88,10 +91,10 @@ question(
 ## Euclidean distance between digit images
 
 Just as with the crab measurements, Euclidean distance between two
-flattened images $x$ and $y$ (each with 196 pixel values) is
+flattened images $x$ and $y$ (each with 784 pixel values) is
 
 $$
-d_{\text{Euclid}}(x, y) = \sqrt{\sum_{k=1}^{196} (x_k - y_k)^2}
+d_{\text{Euclid}}(x, y) = \sqrt{\sum_{k=1}^{784} (x_k - y_k)^2}
 $$
 
 ### Exercise: compute it
@@ -128,8 +131,8 @@ d_two_eight <- sqrt(sum((a - c)^2))
 c(two_vs_two = d_two_twos, two_vs_eight = d_two_eight)
 ```
 
-For this particular trio, the two-vs-eight distance (about 1156) is larger
-than the two-vs-two distance (about 970) — consistent with the two 2s
+For this particular trio, the two-vs-eight distance (about 2687) is larger
+than the two-vs-two distance (about 2421) — consistent with the two 2s
 genuinely sharing more structure. But Euclidean distance on raw pixels is a
 blunt instrument: it treats every pixel as an independent, equally
 important coordinate, so two images of the *same* digit drawn with very
@@ -182,7 +185,7 @@ ink2 <- rowSums(X2)
 cor(pca2$x[, 1], ink2)
 ```
 
-The first principal component alone explains about 17% of the pixel
+The first principal component alone explains about 14% of the pixel
 variance among the `2` images — much more than any other single direction
 — and it is strongly correlated with total ink (around $-0.4$; the sign is
 arbitrary since PCA signs are only determined up to a flip).
@@ -197,15 +200,105 @@ question(
 )
 ```
 
+## Visualizing digits in PCA space
+
+Before building a Mahalanobis distance, it helps to actually look at the
+data in PCA space. First, combine both digits and run PCA on all 300
+images together:
+
+```{r show-global-pca, fig.width=6, fig.height=4.5}
+Xall <- as.matrix(mnist_2_8[, feat_cols])
+pca_all <- prcomp(Xall, center = TRUE, scale. = FALSE)
+
+data.frame(PC1 = pca_all$x[, 1], PC2 = pca_all$x[, 2],
+           label = mnist_2_8$label) %>%
+  ggplot(aes(PC1, PC2, color = label)) +
+  geom_point(alpha = 0.7) +
+  labs(title = "PCA on all 300 images: PC1 vs. PC2, colored by digit",
+       color = "Digit")
+```
+
+Even though PCA never sees the labels, the first two components alone
+mostly separate `2`s from `8`s — PC1 is strongly associated with digit
+identity (crudely, 2s skew toward one side, 8s the other), because digit
+shape is such a large source of pixel-to-pixel variation once both classes
+are combined.
+
+```{r q-global-pca}
+question(
+  "Why does an *unsupervised* PCA, run without ever using the digit labels, end up separating 2s from 8s so clearly along PC1?",
+  answer("PCA secretly uses the labels to orient its axes."),
+  answer("Because the shape difference between a 2 and an 8 is one of the largest sources of pixel-to-pixel variation in the combined sample, PCA finds it without being told the labels — it just looks for the directions of greatest spread.", correct = TRUE),
+  answer("It's a coincidence with no connection to pixel structure."),
+  allow_retry = TRUE
+)
+```
+
+Now restrict to just the `2` images and look at the leading components
+*within* that single class — this is the PCA space the Mahalanobis
+distance in the next section will be built from. Two specific images,
+labeled below, will come back as our worked contrast example:
+
+```{r show-within-class-pca, fig.width=7.5, fig.height=7.5, message=FALSE}
+X2 <- as.matrix(mnist_2_8[mnist_2_8$label == "2", feat_cols])
+cen2 <- colMeans(X2)
+Xc2 <- scale(X2, center = cen2, scale = FALSE)
+pca2 <- prcomp(Xc2, center = FALSE)
+
+pc_df <- as.data.frame(pca2$x[, 1:4])
+pc_df$Image <- "other"
+pc_df$Image[122] <- "image 122 (heavy ink)"
+pc_df$Image[85]  <- "image 85 (odd shape)"
+pc_df$Image <- factor(pc_df$Image,
+                       levels = c("other", "image 122 (heavy ink)", "image 85 (odd shape)"))
+
+ggpairs(pc_df, columns = 1:4,
+        mapping = aes(color = Image, size = Image, alpha = Image),
+        upper = list(continuous = "points"),
+        diag = list(continuous = "densityDiag"),
+        legend = c(1, 2)) +
+  scale_color_manual(values = c("other" = "gray70",
+                                 "image 122 (heavy ink)" = "red",
+                                 "image 85 (odd shape)" = "blue")) +
+  scale_size_manual(values = c("other" = 1,
+                                "image 122 (heavy ink)" = 3,
+                                "image 85 (odd shape)" = 3)) +
+  scale_alpha_manual(values = c("other" = 0.5,
+                                 "image 122 (heavy ink)" = 1,
+                                 "image 85 (odd shape)" = 1)) +
+  theme(legend.position = "bottom")
+```
+
+Notice that **image 122** (red) sits clearly outside the main cloud of
+points in several of these panels — especially against PC2. It is a
+visibly unusual `2` in this 4-component view. **Image 85** (blue), by
+contrast, sits right in the middle of the cloud in *every one* of these
+four components. Nothing about PC1 through PC4 suggests it is unusual at
+all.
+
+```{r q-pca-pairs}
+question(
+  "Based only on the PC1-PC4 grid above, which image looks unusual?",
+  answer("Only image 122 — image 85 looks like a perfectly typical '2' in every panel shown.", correct = TRUE),
+  answer("Only image 85 — image 122 looks typical."),
+  answer("Both images look completely unremarkable in every panel."),
+  allow_retry = TRUE
+)
+```
+
+Keep that last observation in mind — it's the whole point of the "twist"
+section below. A handful of the *leading* components (which is all four
+panels above show) completely miss one of these two images.
+
 ## A Mahalanobis-style distance for images
 
-Mahalanobis distance needs the inverse of a covariance matrix. With 196
-pixels but only 150 images of `2`, the raw $196 \times 196$ sample
-covariance matrix is singular (not invertible) — there are more coordinates
-than observations. The fix is the same one used for the crabs "shape"
-analysis: re-express the data with PCA, and compute distance using only the
-leading components, which are the directions the data can actually
-estimate reliably.
+Mahalanobis distance needs the inverse of a covariance matrix. With 784
+pixels but only 150 images of `2`, the raw $784 \times 784$ sample
+covariance matrix is singular (not invertible) — there are far more
+coordinates than observations. The fix is the same one used for the crabs
+"shape" analysis: re-express the data with PCA, and compute distance using
+only the leading components, which are the directions the data can
+actually estimate reliably.
 
 Since principal component scores are uncorrelated by construction, the
 squared Mahalanobis distance restricted to the first $K$ components has a
@@ -262,9 +355,9 @@ head(data.frame(euclid = euclid2, mahal = mahal2))
 
 ```{r q-why-truncate}
 question(
-  "Why compute this Mahalanobis-style distance using only the top 15 principal components, instead of all 196 pixel dimensions?",
-  answer("Using all 196 dimensions would give a more accurate answer, but it was skipped here only to save computation time."),
-  answer("With only 150 images of each digit and 196 pixels, the full 196x196 covariance matrix cannot be estimated well enough to invert — restricting to the leading, well-estimated directions of variation is a standard fix.", correct = TRUE),
+  "Why compute this Mahalanobis-style distance using only the top 15 principal components, instead of all 784 pixel dimensions?",
+  answer("Using all 784 dimensions would give a more accurate answer, but it was skipped here only to save computation time."),
+  answer("With only 150 images of each digit and 784 pixels, the full 784x784 covariance matrix cannot be estimated well enough to invert — restricting to the leading, well-estimated directions of variation is a standard fix.", correct = TRUE),
   answer("Mahalanobis distance is undefined for image data, no matter how many components are used."),
   allow_retry = TRUE
 )
@@ -274,8 +367,9 @@ question(
 
 Across the 150 `2` images, overall Euclidean distance from the class mean
 and this 15-component Mahalanobis distance agree only loosely (their
-correlation is about 0.7) — which means they regularly disagree about which
-specific images are "most unusual." Here are two instructive cases:
+correlation is about 0.66) — which means they regularly disagree about
+which specific images are "most unusual." Here are the same two images
+highlighted in the PCA scatterplots above:
 
 ```{r show-contrast, fig.width=7.5, fig.height=3.8, message=FALSE}
 X2 <- as.matrix(mnist_2_8[mnist_2_8$label == "2", feat_cols])
@@ -283,30 +377,34 @@ cen2 <- colMeans(X2)
 
 par(mfrow = c(1, 3), mar = c(0.5, 0.5, 5.5, 0.5), cex.main = 0.85)
 plot_digit(cen2, "class mean ('2')")
-plot_digit(X2[64, ], "image 64:\nEuclidean rank 8/150\nMahalanobis rank 51/150")
-plot_digit(X2[31, ], "image 31:\nEuclidean rank 74/150\nMahalanobis rank 5/150")
+plot_digit(X2[122, ], "image 122:\nEuclidean rank 29/150\nMahalanobis rank 108/150")
+plot_digit(X2[85, ], "image 85:\nEuclidean rank 100/150\nMahalanobis rank 31/150")
 ```
 
-- **Image 64** has about 23% more ink than the class-average `2`, which
-  pushes its raw Euclidean distance from the mean up to the 8th most
-  extreme out of 150. But its Mahalanobis rank is only 51st — once the
-  dominant "how much ink" direction is down-weighted, it looks like a
-  fairly typical `2`, just drawn boldly.
-- **Image 31** has almost exactly average ink (0.2% above the mean), so it
-  ranks only 74th (out of 150, dead in the middle of the pack) by Euclidean
-  distance. Yet it is the *5th most unusual* `2` in the entire sample by
-  Mahalanobis distance: its proportions deviate from the typical pattern of
-  how pixels co-vary in a `2` — notice the straighter, more angular top
-  stroke and the longer flat base — a shape difference that total distance
-  from the mean does not, by itself, pick up.
+- **Image 122** has about 55% more ink than the class-average `2`, which
+  pushes its raw Euclidean distance from the mean up to the 29th most
+  extreme out of 150 — and it's exactly the point that stood out from the
+  crowd on PC2 in the scatterplots above. But its Mahalanobis rank is only
+  108th — once the dominant "how much ink" direction is down-weighted, it
+  looks like a fairly typical `2`, just drawn boldly.
+- **Image 85** has almost exactly average ink (1.8% above the mean), so it
+  ranks only 100th (out of 150, solidly unremarkable) by Euclidean
+  distance — and, as you saw above, it is invisible in every PC1-PC4 panel.
+  Yet it is the *31st most unusual* `2` in the entire sample by Mahalanobis
+  distance: its unusualness isn't concentrated in any one or two leading
+  components, but is spread thinly across several moderate, higher-order
+  components at once (components well beyond PC1-PC4) — notice the
+  tightly curled top loop and the long, flat bottom stroke, a shape
+  difference that no single low-dimensional view, and no measure of total
+  distance from the mean, picks up on its own.
 
 ```{r q-contrast-interpretation}
 question(
-  "What is the key difference between what image 64 and image 31 reveal?",
-  answer("Image 64 is unusual mainly in *how much ink* was used, a nuisance direction; image 31 is unusual in *shape*, a direction Euclidean distance underweights but the PCA-based Mahalanobis distance is built to detect.", correct = TRUE),
+  "What is the key difference between what image 122 and image 85 reveal?",
+  answer("Image 122 is unusual mainly in *how much ink* was used, a nuisance direction; image 85 is unusual in *shape*, a direction Euclidean distance underweights but the PCA-based Mahalanobis distance is built to detect.", correct = TRUE),
   answer("They are both unusual for the exact same reason."),
   answer("Neither image is actually unusual; the ranks are meaningless."),
-  answer("Image 64 is mislabeled data, and image 31 is a measurement error."),
+  answer("Image 122 is mislabeled data, and image 85 is a measurement error."),
   allow_retry = TRUE
 )
 ```
@@ -327,11 +425,14 @@ question(
   matrix to be estimated or inverted. Restricting to the leading principal
   components — the directions the data can actually support — gives a
   practical, well-conditioned version of the same idea.
-- On this sample, the single most extreme image by raw Euclidean distance
-  (image 64) turned out to be an unremarkable `2` drawn with heavy ink,
-  while a shape-atypical `2` with ordinary ink (image 31) was invisible to
-  Euclidean distance but stood out sharply under the PCA-based Mahalanobis
-  distance — the same general lesson as the crabs tutorial, now illustrated
-  with images instead of measurements.
+- Plotting the leading principal components directly is informative, but
+  it is not the whole story: on this sample, the single most extreme image
+  by raw Euclidean distance (image 122) stood out clearly even in a plot
+  of just the first few components, while a shape-atypical image with
+  ordinary ink (image 85) was invisible not just to Euclidean distance but
+  to every PC1-PC4 scatterplot — only the Mahalanobis distance, which
+  aggregates many moderate deviations spread across several components at
+  once, picked it out as unusual. The same general lesson as the crabs
+  tutorial, now illustrated with images instead of measurements.
 
 Thanks for working through this tutorial!

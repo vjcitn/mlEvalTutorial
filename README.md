@@ -17,9 +17,11 @@ tutorials (~30 minutes each) on machine learning topics:
   mislead Euclidean distance, and how Mahalanobis distance accounts
   for the covariance structure. Also uses the `crabs` dataset.
 - **`mnist-distances`** — the same distance concepts applied to images:
-  a downsampled subset of MNIST `2`s and `8`s, and a PCA-based
-  Mahalanobis distance built to handle a high-dimensional, small-sample
-  setting where the raw covariance matrix cannot be inverted.
+  a subset of MNIST `2`s and `8`s at full 28x28 resolution (only the
+  number of images is subsampled), visualized in PCA space, and a
+  PCA-based Mahalanobis distance built to handle a high-dimensional,
+  small-sample setting where the raw covariance matrix cannot be
+  inverted.
 
 ## Quick start
 
@@ -136,15 +138,23 @@ chapters of an introductory data science textbook.
 
 ### `mnist-distances`
 
-- Treating small handwritten digit images (downsampled MNIST `2`s and
-  `8`s) as numeric pixel vectors
+- Treating full-resolution (28x28, 784-pixel) handwritten digit images
+  (a 300-image subset of MNIST `2`s and `8`s — only the number of
+  images is subsampled, not the pixel grid) as numeric pixel vectors
 - Euclidean distance between images, and how it is dominated by total
   ink/stroke thickness rather than digit shape
+- Visualizing digit images in PCA space: an unsupervised PCA on both
+  digits together separates `2`s from `8`s along PC1, and a within-class
+  PCA shows how some unusual images stand out in a few leading
+  components while others are invisible there entirely
 - Why a full pixel-space covariance matrix can't be inverted when there
   are more pixels than images, and how restricting to the leading
   principal components gives a practical, well-conditioned
   Mahalanobis-style distance instead
 - A worked example where the most extreme image by raw Euclidean
-  distance is just drawn with heavy ink (unremarkable in shape), while
-  a shape-atypical image with ordinary ink is invisible to Euclidean
-  distance but a clear outlier by the PCA-based Mahalanobis distance
+  distance is just drawn with heavy ink (unremarkable in shape, but
+  visible even in a 4-component PCA plot), while a shape-atypical image
+  with ordinary ink is invisible to Euclidean distance *and* to any
+  low-dimensional PCA scatterplot, yet is a clear outlier by the
+  PCA-based Mahalanobis distance, which aggregates many moderate
+  deviations spread across several components at once
