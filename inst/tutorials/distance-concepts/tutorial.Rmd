@@ -1,0 +1,339 @@
+---
+title: "Measuring Distance in Multivariate Data: Euclidean vs. Mahalanobis"
+output: learnr::tutorial
+runtime: shiny_prerendered
+---
+
+```{r setup, include=FALSE}
+library(learnr)
+library(MASS)
+library(tidyverse)
+knitr::opts_chunk$set(echo = FALSE)
+tutorial_options(exercise.timelimit = 60)
+
+data(crabs)
+feats <- c("FL", "RW", "CL", "CW", "BD")
+X <- as.matrix(crabs[, feats])
+```
+
+## Welcome
+
+Many multivariate methods — clustering, outlier detection, classification —
+start with a single question: *how far apart are two observations?* The
+answer is not as obvious as it sounds. In this ~30 minute tutorial you will:
+
+- Compute **Euclidean distance** between multivariate observations, and see
+  where it can mislead when variables are correlated or on different scales.
+- Compute **Mahalanobis distance**, which accounts for the covariance
+  structure of the data.
+- See a concrete example, using the `MASS::crabs` dataset, where the two
+  distances disagree about which observation is the most unusual — and
+  understand why.
+
+We will work with five anatomical measurements on 200 crabs: frontal lobe
+size (`FL`), rear width (`RW`), carapace length (`CL`), carapace width
+(`CW`), and body depth (`BD`), all in millimeters.
+
+```{r show-data, exercise = FALSE}
+head(crabs[, c("sp", "sex", feats)])
+```
+
+## Euclidean distance
+
+The Euclidean distance between two observations $x$ and $y$, each with $p$
+measurements, is the ordinary straight-line distance:
+
+$$
+d_{\text{Euclid}}(x, y) = \sqrt{\sum_{k=1}^p (x_k - y_k)^2}
+$$
+
+It is simple and intuitive, but it treats every coordinate as equally
+important and assumes the coordinates are uncorrelated — assumptions that
+rarely hold for real measurements like these, which are all strongly
+correlated with overall crab size.
+
+### Exercise: compute a Euclidean distance by hand
+
+Fill in the blanks to compute the Euclidean distance between crab 51 and
+crab 183 using the raw measurements.
+
+```{r euclid-exercise, exercise = TRUE}
+x <- X[51, ]
+y <- X[183, ]
+
+d <- sqrt(sum((___ - ___)^2))
+d
+```
+
+```{r euclid-exercise-hint}
+# The formula is sqrt(sum((x - y)^2)) -- just substitute the two vectors.
+```
+
+```{r euclid-exercise-solution}
+x <- X[51, ]
+y <- X[183, ]
+
+d <- sqrt(sum((x - y)^2))
+d
+```
+
+```{r q-euclid-units}
+question(
+  "FL, RW, CL, CW, and BD are all measured in millimeters. Suppose one of them had instead been recorded in micrometers (1 mm = 1000 micrometers), with nothing else changed. What happens to the Euclidean distance between two crabs?",
+  answer("Nothing changes — Euclidean distance is scale-invariant."),
+  answer("It changes very little, since Euclidean distance mostly reflects correlation, not units."),
+  answer("That one variable would come to dominate the distance completely, since its differences are now ~1000x larger in magnitude.", correct = TRUE),
+  answer("Euclidean distance cannot be computed once units differ across variables."),
+  allow_retry = TRUE
+)
+```
+
+### Distance from the centroid
+
+A useful way to ask "how unusual is this crab?" is to compute its distance
+from the centroid (the vector of variable means).
+
+```{r euclid-centroid-exercise, exercise = TRUE}
+cen <- colMeans(X)
+
+# Euclidean distance of every row of X from the centroid
+euclid_from_cen <- sqrt(rowSums((___(X, center = cen, scale = FALSE))^2))
+
+# which crab is farthest from the centroid, in raw Euclidean terms?
+which.max(euclid_from_cen)
+```
+
+```{r euclid-centroid-exercise-hint}
+# scale(X, center = cen, scale = FALSE) subtracts cen from every row of X,
+# without rescaling anything.
+```
+
+```{r euclid-centroid-exercise-solution}
+cen <- colMeans(X)
+euclid_from_cen <- sqrt(rowSums((scale(X, center = cen, scale = FALSE))^2))
+which.max(euclid_from_cen)
+```
+
+Crab 51 turns out to be the single most extreme crab in the whole dataset by
+this measure. Look at it next to the centroid:
+
+```{r show-51}
+cen <- colMeans(X)
+rbind(centroid = round(cen, 1), crab_51 = X[51, ])
+```
+
+```{r q-crab51-why}
+question(
+  "Why is crab 51 so far from the centroid in Euclidean distance?",
+  answer("It has one unusually large measurement that the others don't share."),
+  answer("All five of its measurements are proportionally smaller than average — it is simply a small crab.", correct = TRUE),
+  answer("It belongs to a different species than the rest of the sample."),
+  answer("Its measurements are unrelated to each other, unlike most crabs."),
+  allow_retry = TRUE
+)
+```
+
+## Mahalanobis distance
+
+Because `FL`, `RW`, `CL`, `CW`, and `BD` are all strongly correlated with
+overall crab size (correlations above 0.89 for every pair), being a "small
+crab" is an entirely expected, common way to differ from the centroid — it
+is not actually unusual once you account for how the measurements co-vary.
+
+The **Mahalanobis distance** fixes this by standardizing with the full
+covariance matrix $S$, not just each variable's own variance:
+
+$$
+d_{\text{Mahalanobis}}(x, y) = \sqrt{(x - y)^\top S^{-1} (x - y)}
+$$
+
+Distance from a point to the centroid $\mu$ is the special case
+$d_M(x, \mu) = \sqrt{(x - \mu)^\top S^{-1} (x - \mu)}$. Directions in which
+the data vary a lot (like overall size) are *down-weighted*; directions in
+which the data rarely vary (like an unusual ratio between two measurements)
+are *up-weighted*. R's `mahalanobis()` function computes this directly (and
+returns the **squared** distance).
+
+### Exercise: compute Mahalanobis distances
+
+```{r mahal-exercise, exercise = TRUE}
+cen <- colMeans(X)
+S <- ___(X)
+
+# squared Mahalanobis distance of every row from the centroid
+mahal <- mahalanobis(X, center = ___, cov = ___)
+
+# which crab is "most unusual" by this measure?
+which.max(mahal)
+```
+
+```{r mahal-exercise-hint}
+# cov(X) gives the covariance matrix. mahalanobis() wants the centering
+# vector and the covariance matrix as its center= and cov= arguments.
+```
+
+```{r mahal-exercise-solution}
+cen <- colMeans(X)
+S <- cov(X)
+mahal <- mahalanobis(X, center = cen, cov = S)
+which.max(mahal)
+```
+
+```{r q-mahal-vs-euclid-rank}
+question(
+  "Is crab 51 (the Euclidean-distance 'winner') also the most unusual crab by Mahalanobis distance?",
+  answer("Yes, the two metrics agree on the most extreme crab."),
+  answer("No — crab 51 is only middling (around the 47th most extreme out of 200) by Mahalanobis distance, while a different crab is now the most extreme.", correct = TRUE),
+  allow_retry = TRUE
+)
+```
+
+## The twist: two different kinds of "far"
+
+Run both distance calculations side by side, now also checking crab 183:
+
+```{r compare-both, exercise = TRUE}
+cen <- colMeans(X)
+S <- cov(X)
+
+euclid_from_cen <- sqrt(rowSums((scale(X, center = cen, scale = FALSE))^2))
+mahal <- mahalanobis(X, center = cen, cov = S)
+
+data.frame(
+  crab = c(51, 183),
+  euclidean_dist = euclid_from_cen[c(51, 183)],
+  euclidean_rank = rank(-euclid_from_cen)[c(51, 183)],
+  mahalanobis_dist2 = mahal[c(51, 183)],
+  mahalanobis_rank = rank(-mahal)[c(51, 183)]
+)
+```
+
+Crab 51 ranks **1st out of 200** in Euclidean distance from the centroid,
+but only **47th** in Mahalanobis distance. Crab 183 is the mirror image: it
+ranks just **95th** in Euclidean distance, but **1st** in Mahalanobis
+distance — it is the single most unusual crab in the dataset once
+correlation is taken into account, despite looking fairly ordinary in raw
+terms.
+
+```{r show-183}
+cen <- colMeans(X)
+rbind(centroid = round(cen, 1), crab_51 = X[51, ], crab_183 = X[183, ])
+```
+
+Here is why: compute a *standardized* (z-score) version of each crab's
+measurements, using each variable's own mean and SD (this ignores
+correlation between variables, but puts them on a common scale so we can
+compare the pattern across the five measurements):
+
+```{r show-z}
+z <- scale(X)
+round(rbind(crab_51 = z[51, ], crab_183 = z[183, ]), 2)
+```
+
+Crab 51's z-scores are almost identical across all five variables (about
+$-2.4$ each) — it is uniformly small, varying along the dominant direction
+that essentially all crabs vary along (overall size). Crab 183's z-scores
+are *not* uniform: `RW` ($z \approx 1.5$) is noticeably more extreme than
+`CL`, `CW`, and `BD` ($z \approx 0.4$ to $0.7$). It has a disproportionately
+wide rear relative to the rest of its body — a pattern that breaks the
+usual correlation structure, which is exactly what Mahalanobis distance is
+built to detect.
+
+The plot below shows just two of the five measurements, with the two crabs
+highlighted against ellipses that summarize the covariance structure of the
+whole sample (dashed = 50% contour, solid = 95% contour of a bivariate
+normal approximation):
+
+```{r ellipse-plot, fig.width=7, fig.height=5, message=FALSE, warning=FALSE}
+df <- crabs
+df$highlight <- "other"
+df$highlight[51] <- "crab 51 (small overall)"
+df$highlight[183] <- "crab 183 (odd shape)"
+
+ggplot(df, aes(RW, CL)) +
+  geom_point(aes(color = highlight, size = highlight), alpha = 0.6) +
+  stat_ellipse(type = "norm", level = 0.95, color = "gray30") +
+  stat_ellipse(type = "norm", level = 0.5, color = "gray30", linetype = "dashed") +
+  scale_color_manual(values = c(
+    "other" = "gray70",
+    "crab 51 (small overall)" = "blue",
+    "crab 183 (odd shape)" = "red"
+  )) +
+  scale_size_manual(values = c(
+    "other" = 1.5,
+    "crab 51 (small overall)" = 4,
+    "crab 183 (odd shape)" = 4
+  )) +
+  labs(
+    title = "RW vs. CL, with 50%/95% covariance ellipses",
+    color = NULL, size = NULL
+  )
+```
+
+```{r q-ellipse-reading}
+question(
+  "In the plot above, crab 51 is at the far bottom-left corner of the cloud, and crab 183 sits right near the edge of the 95% ellipse even though it is much closer to the central cloud in raw (x, y) terms. What does this illustrate?",
+  answer("Crab 51 is farther from the centroid in a straight-line sense, but it lies along the long axis of the ellipse — the 'expected' direction of joint variation — so it is not flagged as unusual by Mahalanobis distance.", correct = TRUE),
+  answer("Crab 183 is a measurement error and should be removed from the dataset."),
+  answer("The ellipses show that RW and CL are uncorrelated."),
+  answer("Both crabs are equally unusual by every reasonable definition of distance."),
+  allow_retry = TRUE
+)
+```
+
+## Properties worth remembering
+
+```{r q-identity-cov}
+question(
+  "Under what condition do Euclidean distance and Mahalanobis distance coincide (give the same answer, up to a constant)?",
+  answer("Never — they are fundamentally incompatible."),
+  answer("When the covariance matrix is (proportional to) the identity matrix — i.e., the variables are uncorrelated and have equal variance.", correct = TRUE),
+  answer("Only when there are exactly two variables."),
+  answer("Only when the sample size is very large."),
+  allow_retry = TRUE
+)
+```
+
+```{r q-mahal-scale-invariance}
+question(
+  "Suppose you re-measured RW in micrometers instead of millimeters (multiplying that one column by 1000), and recomputed both distances from scratch using the rescaled data. What would happen?",
+  answer("Both distances would change by the same amount."),
+  answer("Euclidean distance would be distorted (RW would dominate it), but Mahalanobis distance would be unchanged, because S^-1 automatically rescales each variable by its own variance.", correct = TRUE),
+  answer("Mahalanobis distance would be distorted, but Euclidean distance would be unchanged."),
+  answer("Neither distance depends on the units variables are measured in."),
+  allow_retry = TRUE
+)
+```
+
+```{r q-connection-to-clustering}
+question(
+  "In a companion tutorial on k-means clustering of this same crabs dataset, clustering on *raw, scaled* measurements was dominated by overall size, and only revealed the four species/sex groups after re-expressing the data with PCA and discarding the first (size) component. How does that connect to what you've just seen?",
+  answer("It's unrelated — clustering and distance metrics are separate topics."),
+  answer("Both are examples of a 'size' direction dominating a raw-scale, Euclidean-style analysis, which drowns out more subtle (correlation-breaking) structure that only becomes visible once you look beyond the dominant axis of variation — exactly what Mahalanobis distance does automatically.", correct = TRUE),
+  answer("PCA and Mahalanobis distance always give identical results."),
+  allow_retry = TRUE
+)
+```
+
+## Wrap-up
+
+Key takeaways:
+
+- **Euclidean distance** treats every variable as equally important and
+  independent. It is easy to compute, but on correlated, differently-scaled
+  variables it can call an observation "extreme" simply for varying along
+  the data's dominant, expected direction of joint variation.
+- **Mahalanobis distance** standardizes by the full covariance matrix, so it
+  measures how far an observation is from the centroid *relative to the
+  data's own correlation structure* — it is scale-invariant and down-weights
+  the "expected" directions of variation while up-weighting the unexpected
+  ones.
+- On the `crabs` data, the crab that is most extreme by raw size (crab 51)
+  is unremarkable by Mahalanobis distance, while a crab with an unusual
+  *ratio* between two measurements (crab 183) is the most extreme by
+  Mahalanobis distance despite looking fairly ordinary at a glance.
+- This same theme — a dominant "size" direction obscuring subtler structure
+  — reappears throughout multivariate analysis, including in clustering and
+  PCA.
+
+Thanks for working through this tutorial!

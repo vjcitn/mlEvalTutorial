@@ -12,6 +12,10 @@ tutorials (~30 minutes each) on machine learning topics:
   to choose a number of clusters, and how PCA re-expression of
   correlated anatomical measurements changes what the clusters find.
   Uses the `crabs` dataset from **MASS**.
+- **`distance-concepts`** — Euclidean vs. Mahalanobis distance for
+  multivariate data: why correlated, differently-scaled variables can
+  mislead Euclidean distance, and how Mahalanobis distance accounts
+  for the covariance structure. Also uses the `crabs` dataset.
 
 ## Quick start
 
@@ -25,6 +29,8 @@ remotes::install_github("vjcitn/mlEvalTutorial", upgrade = "never")
 learnr::run_tutorial("intro-ml-evaluation", package = "mlEvalTutorial")
 # or:
 learnr::run_tutorial("kmeans-silhouette-crabs", package = "mlEvalTutorial")
+# or:
+learnr::run_tutorial("distance-concepts", package = "mlEvalTutorial")
 ```
 
 `upgrade = "never"` tells `remotes` to install only whichever
@@ -103,3 +109,17 @@ chapters of an introductory data science textbook.
 - The general lesson: a dominant nuisance factor can mislead both
   distance-based clustering and silhouette-based model selection,
   and re-expressing the data can reveal subtler structure
+
+### `distance-concepts`
+
+- Euclidean distance between multivariate observations, and why it
+  treats every variable as equally important and uncorrelated
+- Mahalanobis distance, which standardizes by the full covariance
+  matrix instead of treating each variable independently
+- A worked example on `crabs` where the two metrics disagree about
+  which observation is most unusual: a uniformly small crab is
+  extreme in Euclidean terms but unremarkable in Mahalanobis terms,
+  while a crab with an atypical ratio between two measurements is the
+  reverse
+- Scale-invariance of Mahalanobis distance vs. Euclidean distance's
+  sensitivity to measurement units
