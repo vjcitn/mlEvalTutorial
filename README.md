@@ -16,6 +16,10 @@ tutorials (~30 minutes each) on machine learning topics:
   multivariate data: why correlated, differently-scaled variables can
   mislead Euclidean distance, and how Mahalanobis distance accounts
   for the covariance structure. Also uses the `crabs` dataset.
+- **`mnist-distances`** — the same distance concepts applied to images:
+  a downsampled subset of MNIST `2`s and `8`s, and a PCA-based
+  Mahalanobis distance built to handle a high-dimensional, small-sample
+  setting where the raw covariance matrix cannot be inverted.
 
 ## Quick start
 
@@ -31,6 +35,8 @@ learnr::run_tutorial("intro-ml-evaluation", package = "mlEvalTutorial")
 learnr::run_tutorial("kmeans-silhouette-crabs", package = "mlEvalTutorial")
 # or:
 learnr::run_tutorial("distance-concepts", package = "mlEvalTutorial")
+# or:
+learnr::run_tutorial("mnist-distances", package = "mlEvalTutorial")
 ```
 
 `upgrade = "never"` tells `remotes` to install only whichever
@@ -77,6 +83,10 @@ if (!requireNamespace("rmarkdown", quietly = TRUE)) install.packages("rmarkdown"
 rmarkdown::run("inst/tutorials/intro-ml-evaluation/tutorial.Rmd")
 # or:
 rmarkdown::run("inst/tutorials/kmeans-silhouette-crabs/tutorial.Rmd")
+# or:
+rmarkdown::run("inst/tutorials/distance-concepts/tutorial.Rmd")
+# or:
+rmarkdown::run("inst/tutorials/mnist-distances/tutorial.Rmd")
 ```
 
 ## Contents
@@ -123,3 +133,18 @@ chapters of an introductory data science textbook.
   reverse
 - Scale-invariance of Mahalanobis distance vs. Euclidean distance's
   sensitivity to measurement units
+
+### `mnist-distances`
+
+- Treating small handwritten digit images (downsampled MNIST `2`s and
+  `8`s) as numeric pixel vectors
+- Euclidean distance between images, and how it is dominated by total
+  ink/stroke thickness rather than digit shape
+- Why a full pixel-space covariance matrix can't be inverted when there
+  are more pixels than images, and how restricting to the leading
+  principal components gives a practical, well-conditioned
+  Mahalanobis-style distance instead
+- A worked example where the most extreme image by raw Euclidean
+  distance is just drawn with heavy ink (unremarkable in shape), while
+  a shape-atypical image with ordinary ink is invisible to Euclidean
+  distance but a clear outlier by the PCA-based Mahalanobis distance

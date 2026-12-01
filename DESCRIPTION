@@ -1,6 +1,6 @@
 Package: mlEvalTutorial
 Title: Interactive Tutorials on Machine Learning Topics
-Version: 0.3.0
+Version: 0.4.0
 Authors@R: person("Vincent", "Carey", email = "stvjc@channing.harvard.edu", role = c("aut", "cre"))
 Description: A collection of learnr-based interactive tutorials (~30
     minutes each). "intro-ml-evaluation" covers the basic vocabulary of
@@ -14,6 +14,10 @@ Description: A collection of learnr-based interactive tutorials (~30
     changes what the clusters find, using the crabs dataset from the
     MASS package. "distance-concepts" covers Euclidean and Mahalanobis
     distance for multivariate data, also using the crabs dataset.
+    "mnist-distances" extends these distance concepts to a downsampled
+    subset of MNIST handwritten digit images (2s and 8s), using PCA to
+    build a well-conditioned Mahalanobis-style distance in a high
+    dimensional, small-sample setting.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)

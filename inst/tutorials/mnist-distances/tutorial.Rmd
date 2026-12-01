@@ -1,0 +1,337 @@
+---
+title: "Distance for Images: Euclidean vs. Mahalanobis on MNIST Digits"
+output:
+  learnr::tutorial:
+    mathjax: "https://mathjax.rstudio.com/latest/MathJax.js?config=TeX-MML-AM_SVG"
+runtime: shiny_prerendered
+description: >
+  A ~30 minute tutorial applying Euclidean and Mahalanobis distance to
+  handwritten digit images (MNIST 2s and 8s), as a companion to the
+  distance-concepts tutorial.
+---
+
+```{r setup, include=FALSE}
+library(learnr)
+library(tidyverse)
+library(ggbeeswarm)
+knitr::opts_chunk$set(echo = FALSE)
+tutorial_options(exercise.timelimit = 60)
+
+mnist_2_8 <- readRDS("mnist_2_8.rds")
+feat_cols <- grep("^p", names(mnist_2_8))
+
+plot_digit <- function(vec, main = "") {
+  m <- matrix(vec, nrow = 14, ncol = 14, byrow = TRUE)
+  image(t(m[14:1, ]), col = gray.colors(256, start = 1, end = 0),
+        axes = FALSE, main = main)
+}
+```
+
+## Welcome
+
+The [distance-concepts tutorial](https://github.com/vjcitn/mlEvalTutorial)
+introduced Euclidean and Mahalanobis distance using five anatomical
+measurements per crab. Images push the same ideas to much higher dimension:
+a digit image is just a long vector of pixel intensities, and "how far
+apart are two digits?" is again a question about multivariate distance.
+
+In this tutorial you will:
+
+- Treat small handwritten digit images as numeric vectors.
+- Compute Euclidean distance between digit images, and see what it is
+  actually sensitive to.
+- Build a Mahalanobis-style distance using principal components, which is
+  necessary here because the raw pixel space has too many dimensions for an
+  ordinary covariance matrix to be estimated reliably.
+- Find two digits that are "unusual" for two completely different reasons —
+  one flagged by Euclidean distance, the other only by the PCA-based
+  Mahalanobis distance.
+
+We use a subset of the classic MNIST dataset: 150 images of handwritten
+`2`s and 150 images of handwritten `8`s, each downsampled from the original
+28x28 pixel grid to 14x14 (196 pixels) by averaging 2x2 blocks, to keep
+computations fast and the sample-size-to-dimension ratio manageable.
+
+```{r show-grid, fig.width=7.5, fig.height=3.2}
+par(mfrow = c(2, 5), mar = c(0.5, 0.5, 1.5, 0.5))
+idx2 <- which(mnist_2_8$label == "2")[1:5]
+idx8 <- which(mnist_2_8$label == "8")[1:5]
+for (i in idx2) plot_digit(as.numeric(mnist_2_8[i, feat_cols]), main = "2")
+for (i in idx8) plot_digit(as.numeric(mnist_2_8[i, feat_cols]), main = "8")
+```
+
+## Exploring the data
+
+Each image, flattened, is a vector of 196 pixel intensities (0 = white, up
+to 255 = black). A simple one-number summary of an image is its total
+"ink" — the sum of all its pixel values:
+
+```{r show-ink-beeswarm, fig.width=6.5, fig.height=4}
+mnist_2_8 %>%
+  mutate(ink = rowSums(across(all_of(feat_cols)))) %>%
+  ggplot(aes(label, ink, color = label)) +
+  geom_beeswarm(cex = 1.2, alpha = 0.7, size = 1.8) +
+  labs(title = "Total ink (pixel intensity sum) by digit",
+       x = "Digit", y = "Total ink", color = "Digit")
+```
+
+```{r q-ink-separation}
+question(
+  "Based on the plot above, would 'total ink' alone be a reliable way to tell a 2 from an 8?",
+  answer("Yes, the two digits never overlap in total ink."),
+  answer("No — the two distributions overlap substantially, even though 8s tend to need a bit more ink on average (they have an extra loop).", correct = TRUE),
+  answer("No, because 2s and 8s always use exactly the same amount of ink."),
+  allow_retry = TRUE
+)
+```
+
+## Euclidean distance between digit images
+
+Just as with the crab measurements, Euclidean distance between two
+flattened images $x$ and $y$ (each with 196 pixel values) is
+
+$$
+d_{\text{Euclid}}(x, y) = \sqrt{\sum_{k=1}^{196} (x_k - y_k)^2}
+$$
+
+### Exercise: compute it
+
+```{r euclid-exercise, exercise = TRUE}
+X2 <- as.matrix(mnist_2_8[mnist_2_8$label == "2", feat_cols])
+X8 <- as.matrix(mnist_2_8[mnist_2_8$label == "8", feat_cols])
+
+a <- X2[1, ]  # first "2" in the data
+b <- X2[2, ]  # second "2" in the data
+c <- X8[1, ]  # first "8" in the data
+
+d_two_twos  <- sqrt(sum((___ - ___)^2))
+d_two_eight <- sqrt(sum((a - c)^2))
+
+c(two_vs_two = d_two_twos, two_vs_eight = d_two_eight)
+```
+
+```{r euclid-exercise-hint}
+# Fill in a and b to get the distance between the two "2" images.
+```
+
+```{r euclid-exercise-solution}
+X2 <- as.matrix(mnist_2_8[mnist_2_8$label == "2", feat_cols])
+X8 <- as.matrix(mnist_2_8[mnist_2_8$label == "8", feat_cols])
+
+a <- X2[1, ]
+b <- X2[2, ]
+c <- X8[1, ]
+
+d_two_twos  <- sqrt(sum((a - b)^2))
+d_two_eight <- sqrt(sum((a - c)^2))
+
+c(two_vs_two = d_two_twos, two_vs_eight = d_two_eight)
+```
+
+For this particular trio, the two-vs-eight distance (about 1156) is larger
+than the two-vs-two distance (about 970) — consistent with the two 2s
+genuinely sharing more structure. But Euclidean distance on raw pixels is a
+blunt instrument: it treats every pixel as an independent, equally
+important coordinate, so two images of the *same* digit drawn with very
+different stroke thickness, position, or slant can end up far apart, while
+unrelated nuisance differences (not digit identity) can dominate the
+number.
+
+```{r q-euclid-sensitivity}
+question(
+  "Two images of the same digit, one drawn with a thin, light pencil stroke and one drawn with a thick, dark marker stroke (same shape, same position), will tend to have:",
+  answer("A Euclidean distance of exactly zero, since they show the same digit."),
+  answer("A substantial, nonzero Euclidean distance, driven mainly by the difference in total ink rather than any difference in the digit's shape.", correct = TRUE),
+  answer("An undefined Euclidean distance, since pixel intensities cannot be compared this way."),
+  allow_retry = TRUE
+)
+```
+
+## Ink as a dominant direction
+
+In the crabs tutorial, nearly all of the variation among measurements
+turned out to run along a single "overall size" direction. Something
+similar happens here: let's find the dominant direction of variation among
+the `2` images using PCA, and compare it to each image's total ink.
+
+```{r pca-exercise, exercise = TRUE}
+X2 <- as.matrix(mnist_2_8[mnist_2_8$label == "2", feat_cols])
+cen2 <- colMeans(X2)
+Xc2 <- scale(X2, center = ___, scale = FALSE)
+
+pca2 <- prcomp(Xc2, center = FALSE)
+ink2 <- rowSums(X2)
+
+# correlation between the first principal component and total ink
+cor(pca2$x[, 1], ink2)
+```
+
+```{r pca-exercise-hint}
+# scale(X2, center = cen2, scale = FALSE) centers each image by subtracting
+# the class mean image, without rescaling.
+```
+
+```{r pca-exercise-solution}
+X2 <- as.matrix(mnist_2_8[mnist_2_8$label == "2", feat_cols])
+cen2 <- colMeans(X2)
+Xc2 <- scale(X2, center = cen2, scale = FALSE)
+
+pca2 <- prcomp(Xc2, center = FALSE)
+ink2 <- rowSums(X2)
+
+cor(pca2$x[, 1], ink2)
+```
+
+The first principal component alone explains about 17% of the pixel
+variance among the `2` images — much more than any other single direction
+— and it is strongly correlated with total ink (around $-0.4$; the sign is
+arbitrary since PCA signs are only determined up to a flip).
+
+```{r q-pc1-meaning}
+question(
+  "What does it mean that PC1 is both the single largest source of pixel-to-pixel variation and strongly correlated with total ink?",
+  answer("PC1 mostly reflects how heavily/thickly the digit was drawn, not which specific digit shape it is — a 'nuisance' direction, much like the overall-size axis in the crabs data.", correct = TRUE),
+  answer("PC1 perfectly separates 2s from 8s (but we're only looking at 2s here, so that can't be it)."),
+  answer("PC1 has nothing to do with the pixel data at all."),
+  allow_retry = TRUE
+)
+```
+
+## A Mahalanobis-style distance for images
+
+Mahalanobis distance needs the inverse of a covariance matrix. With 196
+pixels but only 150 images of `2`, the raw $196 \times 196$ sample
+covariance matrix is singular (not invertible) — there are more coordinates
+than observations. The fix is the same one used for the crabs "shape"
+analysis: re-express the data with PCA, and compute distance using only the
+leading components, which are the directions the data can actually
+estimate reliably.
+
+Since principal component scores are uncorrelated by construction, the
+squared Mahalanobis distance restricted to the first $K$ components has a
+simple form — just divide each score by its own standard deviation (the
+square root of its eigenvalue) before computing an ordinary sum of squares:
+
+$$
+d_{\text{Mahalanobis}, K}^2(x, \mu) = \sum_{k=1}^{K} \frac{(\text{score}_k)^2}{\lambda_k}
+$$
+
+where $\lambda_k$ is the variance ("eigenvalue") of the $k$-th principal
+component.
+
+### Exercise: compute it with $K = 15$
+
+```{r mahal-exercise, exercise = TRUE}
+X2 <- as.matrix(mnist_2_8[mnist_2_8$label == "2", feat_cols])
+cen2 <- colMeans(X2)
+Xc2 <- scale(X2, center = cen2, scale = FALSE)
+pca2 <- prcomp(Xc2, center = FALSE)
+
+K <- 15
+eig <- pca2$sdev[1:K]^2
+scores <- pca2$x[, 1:K]
+
+mahal2 <- rowSums(scale(scores, center = FALSE, scale = sqrt(___))^2)
+
+# also compute ordinary Euclidean distance from the class mean, for comparison
+euclid2 <- sqrt(rowSums(Xc2^2))
+
+head(data.frame(euclid = euclid2, mahal = mahal2))
+```
+
+```{r mahal-exercise-hint}
+# scale(scores, center = FALSE, scale = sqrt(eig)) divides each column of
+# scores by the square root of its matching eigenvalue.
+```
+
+```{r mahal-exercise-solution}
+X2 <- as.matrix(mnist_2_8[mnist_2_8$label == "2", feat_cols])
+cen2 <- colMeans(X2)
+Xc2 <- scale(X2, center = cen2, scale = FALSE)
+pca2 <- prcomp(Xc2, center = FALSE)
+
+K <- 15
+eig <- pca2$sdev[1:K]^2
+scores <- pca2$x[, 1:K]
+
+mahal2 <- rowSums(scale(scores, center = FALSE, scale = sqrt(eig))^2)
+euclid2 <- sqrt(rowSums(Xc2^2))
+
+head(data.frame(euclid = euclid2, mahal = mahal2))
+```
+
+```{r q-why-truncate}
+question(
+  "Why compute this Mahalanobis-style distance using only the top 15 principal components, instead of all 196 pixel dimensions?",
+  answer("Using all 196 dimensions would give a more accurate answer, but it was skipped here only to save computation time."),
+  answer("With only 150 images of each digit and 196 pixels, the full 196x196 covariance matrix cannot be estimated well enough to invert — restricting to the leading, well-estimated directions of variation is a standard fix.", correct = TRUE),
+  answer("Mahalanobis distance is undefined for image data, no matter how many components are used."),
+  allow_retry = TRUE
+)
+```
+
+## The twist: two different kinds of "unusual"
+
+Across the 150 `2` images, overall Euclidean distance from the class mean
+and this 15-component Mahalanobis distance agree only loosely (their
+correlation is about 0.7) — which means they regularly disagree about which
+specific images are "most unusual." Here are two instructive cases:
+
+```{r show-contrast, fig.width=7.5, fig.height=3.8, message=FALSE}
+X2 <- as.matrix(mnist_2_8[mnist_2_8$label == "2", feat_cols])
+cen2 <- colMeans(X2)
+
+par(mfrow = c(1, 3), mar = c(0.5, 0.5, 5.5, 0.5), cex.main = 0.85)
+plot_digit(cen2, "class mean ('2')")
+plot_digit(X2[64, ], "image 64:\nEuclidean rank 8/150\nMahalanobis rank 51/150")
+plot_digit(X2[31, ], "image 31:\nEuclidean rank 74/150\nMahalanobis rank 5/150")
+```
+
+- **Image 64** has about 23% more ink than the class-average `2`, which
+  pushes its raw Euclidean distance from the mean up to the 8th most
+  extreme out of 150. But its Mahalanobis rank is only 51st — once the
+  dominant "how much ink" direction is down-weighted, it looks like a
+  fairly typical `2`, just drawn boldly.
+- **Image 31** has almost exactly average ink (0.2% above the mean), so it
+  ranks only 74th (out of 150, dead in the middle of the pack) by Euclidean
+  distance. Yet it is the *5th most unusual* `2` in the entire sample by
+  Mahalanobis distance: its proportions deviate from the typical pattern of
+  how pixels co-vary in a `2` — notice the straighter, more angular top
+  stroke and the longer flat base — a shape difference that total distance
+  from the mean does not, by itself, pick up.
+
+```{r q-contrast-interpretation}
+question(
+  "What is the key difference between what image 64 and image 31 reveal?",
+  answer("Image 64 is unusual mainly in *how much ink* was used, a nuisance direction; image 31 is unusual in *shape*, a direction Euclidean distance underweights but the PCA-based Mahalanobis distance is built to detect.", correct = TRUE),
+  answer("They are both unusual for the exact same reason."),
+  answer("Neither image is actually unusual; the ranks are meaningless."),
+  answer("Image 64 is mislabeled data, and image 31 is a measurement error."),
+  allow_retry = TRUE
+)
+```
+
+## Wrap-up
+
+- A digit image can be treated as an ordinary numeric vector, and the same
+  distance concepts used for tabular data (like the crab measurements)
+  apply directly.
+- Euclidean distance on raw pixels is dominated by "how much ink" (stroke
+  thickness/darkness) — a nuisance direction, analogous to overall body
+  size in the crabs data — and can both overstate how different two images
+  of the same digit are, and understate how different two images with
+  similar ink levels but different shapes are.
+- Mahalanobis distance fixes this by standardizing against the data's own
+  covariance structure, but raw high-dimensional pixel data usually has far
+  too many dimensions relative to the sample size for a full covariance
+  matrix to be estimated or inverted. Restricting to the leading principal
+  components — the directions the data can actually support — gives a
+  practical, well-conditioned version of the same idea.
+- On this sample, the single most extreme image by raw Euclidean distance
+  (image 64) turned out to be an unremarkable `2` drawn with heavy ink,
+  while a shape-atypical `2` with ordinary ink (image 31) was invisible to
+  Euclidean distance but stood out sharply under the PCA-based Mahalanobis
+  distance — the same general lesson as the crabs tutorial, now illustrated
+  with images instead of measurements.
+
+Thanks for working through this tutorial!
