@@ -1,6 +1,6 @@
 Package: mlEvalTutorial
 Title: Interactive Tutorials on Machine Learning Topics
-Version: 0.4.0
+Version: 0.5.0
 Authors@R: person("Vincent", "Carey", email = "stvjc@channing.harvard.edu", role = c("aut", "cre"))
 Description: A collection of learnr-based interactive tutorials (~30
     minutes each). "intro-ml-evaluation" covers the basic vocabulary of
@@ -15,10 +15,12 @@ Description: A collection of learnr-based interactive tutorials (~30
     MASS package. "distance-concepts" covers Euclidean and Mahalanobis
     distance for multivariate data, also using the crabs dataset.
     "mnist-distances" extends these distance concepts to a subset of
-    MNIST handwritten digit images (2s and 8s, full 28x28 resolution,
-    with only the number of images subsampled), using PCA to build a
+    MNIST handwritten digit images (2s, 3s, and 8s, full 28x28 resolution,
+    with only the number of images subsampled), using an interactive PCA
+    scatterplot matrix to show that three digit classes are not fully
+    separated by the first two components alone, and using PCA to build a
     well-conditioned Mahalanobis-style distance in a high dimensional,
-    small-sample setting, and visualizing the images in PCA space.
+    small-sample setting.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
@@ -33,4 +35,6 @@ Imports:
     ggbeeswarm,
     MASS,
     cluster,
-    GGally
+    GGally,
+    plotly,
+    scales

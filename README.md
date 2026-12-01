@@ -17,11 +17,11 @@ tutorials (~30 minutes each) on machine learning topics:
   mislead Euclidean distance, and how Mahalanobis distance accounts
   for the covariance structure. Also uses the `crabs` dataset.
 - **`mnist-distances`** — the same distance concepts applied to images:
-  a subset of MNIST `2`s and `8`s at full 28x28 resolution (only the
-  number of images is subsampled), visualized in PCA space, and a
-  PCA-based Mahalanobis distance built to handle a high-dimensional,
-  small-sample setting where the raw covariance matrix cannot be
-  inverted.
+  a subset of MNIST `2`s, `3`s, and `8`s at full 28x28 resolution (only
+  the number of images is subsampled), explored with an interactive PCA
+  scatterplot matrix, and a PCA-based Mahalanobis distance built to
+  handle a high-dimensional, small-sample setting where the raw
+  covariance matrix cannot be inverted.
 
 ## Quick start
 
@@ -43,9 +43,9 @@ learnr::run_tutorial("mnist-distances", package = "mlEvalTutorial")
 
 `upgrade = "never"` tells `remotes` to install only whichever
 dependencies (learnr, shiny, caret, dslabs, tidyverse, ggbeeswarm,
-MASS, cluster) are **missing**, and to leave any packages you already
-have alone — most students will already have most of these installed,
-so this step should be fast.
+MASS, cluster, GGally, plotly, scales) are **missing**, and to leave
+any packages you already have alone — most students will already have
+most of these installed, so this step should be fast.
 
 To see everything available in the package:
 
@@ -139,22 +139,28 @@ chapters of an introductory data science textbook.
 ### `mnist-distances`
 
 - Treating full-resolution (28x28, 784-pixel) handwritten digit images
-  (a 300-image subset of MNIST `2`s and `8`s — only the number of
-  images is subsampled, not the pixel grid) as numeric pixel vectors
+  (a 450-image subset of MNIST `2`s, `3`s, and `8`s — only the number
+  of images is subsampled, not the pixel grid) as numeric pixel vectors
 - Euclidean distance between images, and how it is dominated by total
-  ink/stroke thickness rather than digit shape
-- Visualizing digit images in PCA space: an unsupervised PCA on both
-  digits together separates `2`s from `8`s along PC1, and a within-class
-  PCA shows how some unusual images stand out in a few leading
-  components while others are invisible there entirely
+  ink/stroke thickness rather than digit shape — strongly enough that
+  two images of the same digit can end up farther apart than two images
+  of different digits
+- Visualizing digit images in PCA space: with three digit classes, a
+  single PC1-vs-PC2 plot no longer cleanly separates everything, which
+  motivates an **interactive scatterplot matrix** (via plotly) across
+  several components, plus a simple classifier's accuracy rising
+  gradually as more components are added — both showing that the
+  separating information is spread across many components, not just
+  the first two
 - Why a full pixel-space covariance matrix can't be inverted when there
   are more pixels than images, and how restricting to the leading
   principal components gives a practical, well-conditioned
   Mahalanobis-style distance instead
-- A worked example where the most extreme image by raw Euclidean
-  distance is just drawn with heavy ink (unremarkable in shape, but
-  visible even in a 4-component PCA plot), while a shape-atypical image
-  with ordinary ink is invisible to Euclidean distance *and* to any
-  low-dimensional PCA scatterplot, yet is a clear outlier by the
-  PCA-based Mahalanobis distance, which aggregates many moderate
-  deviations spread across several components at once
+- A worked example (restricted to the `2` images) where the most
+  extreme image by raw Euclidean distance is just drawn with heavy ink
+  (unremarkable in shape, but visible even in a 4-component PCA plot),
+  while a shape-atypical image with ordinary ink is invisible to
+  Euclidean distance *and* to any low-dimensional PCA scatterplot, yet
+  is a clear outlier by the PCA-based Mahalanobis distance, which
+  aggregates many moderate deviations spread across several components
+  at once
