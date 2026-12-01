@@ -1,6 +1,8 @@
 ---
 title: "Introduction to Machine Learning: Evaluating Algorithms"
-output: learnr::tutorial
+output:
+  learnr::tutorial:
+    mathjax: "https://mathjax.rstudio.com/latest/MathJax.js?config=TeX-MML-AM_SVG"
 runtime: shiny_prerendered
 description: >
   A ~30 minute tutorial covering the basic vocabulary of machine learning
